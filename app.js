@@ -7,6 +7,7 @@ const incoming = new Map(graphNodes.map(node => [node.id,[]]));
 const outgoing = new Map(graphNodes.map(node => [node.id,[]]));
 graphEdges.forEach(edge => { if(incoming.has(edge.target)) incoming.get(edge.target).push(edge); if(outgoing.has(edge.source)) outgoing.get(edge.source).push(edge); });
   const $ = id => document.getElementById(id);
+  const scenarioSearchIndex=scenarios.map(item=>({item,id:String(item.id),title:item.title.toLocaleLowerCase('ko')}));
   const picker = $('scenario-picker'), options = $('scenario-options'), info = $('scenario-info');
   const viewport = $('map-viewport'), svg = $('scenario-map');
   let selected = null, toastTimer, drag = null, panX = 0, panY = 0, zoom = 1, zoomGoal = 1, zoomFrame = 0, zoomHideTimer = 0, hasDrawnMap = false;
@@ -27,10 +28,12 @@ graphEdges.forEach(edge => { if(incoming.has(edge.target)) incoming.get(edge.tar
   const state = loadState();
   function saveState() { cookieWrite('gh_scenario_state_v2',JSON.stringify({status:state.status,revealed:state.revealed,positions:state.positions})); }
   function esc(value) { return String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  const partsCache = new WeakMap();
   function parts(item) {
+    const cached=partsCache.get(item);if(cached)return cached;
     const text=item.title.replace(/^시나리오\s*\d+\s*:\s*/,'');
     const m=text.match(/^(.*?)\s*\((.*?)\)\s*$/);
-    return {ko:m?m[1]:text,en:m?m[2]:''};
+    const value={ko:m?m[1]:text,en:m?m[2]:''};partsCache.set(item,value);return value;
   }
 function completeSource(id) { return (incoming.get(id)||[]).some(edge=>state.status[edge.source]==='complete'&&(edge.type==='unlocks'||edge.type==='linksto')); }
   function statusOf(id) {
@@ -49,10 +52,10 @@ function completeSource(id) { return (incoming.get(id)||[]).some(edge=>state.sta
       }
     });
   }
-  function blockedByComplete(id) {
-    const status=statusOf(id);
+function blockedByComplete(id,getStatus=statusOf) {
+    const status=getStatus(id);
     if(status!=='incomplete'&&status!=='attempted')return false;
-    const complete=sourceId=>statusOf(sourceId)==='complete';
+    const complete=sourceId=>getStatus(sourceId)==='complete';
     if(id!==27&&id!==31&&id!==33&& (incoming.get(id)||[]).some(edge=>edge.type==='blocks'&&complete(edge.source)))return true;
     if((id===27||id===31)&&!complete(21)&&complete(35))return true;
     if(id===33&&((!complete(24)||complete(42))&&complete(34)))return true;
@@ -61,8 +64,8 @@ function completeSource(id) { return (incoming.get(id)||[]).some(edge=>state.sta
     return false;
   }
 function visible(id) { return statusOf(id)!=='hidden'; }
-  const statusText={incomplete:'미완료',attempted:'시도함',complete:'완료',blocked:'차단',requirements:'요구 조건 미충족',hidden:'숨김'};
-function labelOf(id){const status=statusOf(id),item=byId.get(id);if(status==='hidden'||status==='locked')return '#'+id+' | Status: '+status;return '#'+id+' '+(item?parts(item).ko:nodeById.get(id).name)+' | Status: '+status;}
+  const statusText={incomplete:'미완료',attempted:'시도함',complete:'완료',blocked:'차단',requirements:'필요 조건 미충족',hidden:'숨김'};
+function labelOf(id){const status=statusOf(id),node=nodeById.get(id);if(status==='hidden'||status==='locked')return '#'+id+' | Status: '+status;return '#'+id+' '+node.name+' | Status: '+status;}
   function mdInline(text) {
     let out=esc(text);
     out=out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noreferrer">$1</a>');
@@ -104,7 +107,7 @@ function labelOf(id){const status=statusOf(id),item=byId.get(id);if(status==='hi
   function completeLabel(item){return '#'+item.id+' '+parts(item).ko;}
   function drawOptions(query) {
     const q=String(query||'').trim().toLocaleLowerCase('ko');
-    const found=scenarios.filter(item=>!q||String(item.id).includes(q)||item.title.toLocaleLowerCase('ko').includes(q));
+    const found=scenarioSearchIndex.filter(entry=>!q||entry.id.includes(q)||entry.title.includes(q)).map(entry=>entry.item);
     options.innerHTML=found.map(item=>'<div class="option-row" role="option" data-pick="'+item.id+'"><span class="option-title">'+esc(labelOf(item.id))+'</span></div>').join('')||'<div class="option-row option-empty">검색 결과가 없습니다.</div>';
     options.classList.add('open');
   }
@@ -128,17 +131,19 @@ function labelOf(id){const status=statusOf(id),item=byId.get(id);if(status==='hi
     }
     info.innerHTML='<h2>#'+item.id+' '+esc(title.ko)+'</h2>'+
       (title.en?'<p class="scenario-original">'+esc(title.en)+'</p>':'')+
-      '<div class="info-actions"><button class="material-button" id="open-pages">시나리오 페이지</button>'+(selected>51?'<button class="material-button" id="lock-scenario">Lock Scenario</button>':'<button class="material-button" id="hide-scenario">Hide Scenario</button>')+'</div>'+ 
+      '<div class="info-actions"><button class="material-button" id="open-pages">시나리오</button>'+(selected>51?'<button class="material-button" id="lock-scenario">Lock Scenario</button>':'<button class="material-button" id="hide-scenario">Hide Scenario</button>')+'</div>'+ 
       '<div class="status-toggle" role="group" aria-label="시나리오 상태">'+toggles+'</div>'+
       '<label class="notes-label" for="scenario-notes">시나리오 메모</label><textarea id="scenario-notes" placeholder="메모를 입력하세요."></textarea>'+
       '<div class="notes-actions"><button class="save-notes" id="save-notes">메모 저장</button><span class="notes-hint">입력 시 자동 저장</span></div>'+related;
     $('scenario-notes').value=cookieRead('gh_scenario_note_'+item.id)||'';
   }
   function drawMap() {
-    const shown=graphNodes.filter(n=>visible(n.id)),point=new Map(),shapes=[],nextNodeIds=new Set(),nextEdgeKeys=new Set(),nextNodeStatuses=new Map();
+    const statusCache=new Map(),getStatus=id=>{if(!statusCache.has(id))statusCache.set(id,statusOf(id));return statusCache.get(id);};
+    const shown=graphNodes.filter(n=>getStatus(n.id)!=='hidden'),point=new Map(),shapes=[],nextNodeIds=new Set(),nextEdgeKeys=new Set(),nextNodeStatuses=new Map();
     shown.forEach(n=>{const p=state.positions[n.id]||n;point.set(n.id,{x:2000+(p.x||0)*.5,y:100+(p.y||0)*.5});});
-    graphEdges.forEach((e,index)=>{if(!point.has(e.source)||!point.has(e.target))return;const a=point.get(e.source),b=point.get(e.target),s=statusOf(e.source),t=statusOf(e.target);if(s!=='complete'||t==='hidden')return;const key=e.source+':'+e.target+':'+e.type+':'+index;nextEdgeKeys.add(key);const cls=e.type==='blocks'?'blocked-edge':e.type==='requiredby'?'required-edge':e.type==='linksto'?'link-edge':'';const enter=hasDrawnMap&&!renderedEdgeKeys.has(key)?' reveal-in':'';shapes.push('<path class="map-edge '+cls+enter+'" d="M '+a.x+' '+a.y+' L '+b.x+' '+b.y+'"/>');});
-    shown.forEach(n=>{const p=point.get(n.id),s=statusOf(n.id),visual=blockedByComplete(n.id)?'blocked':s,item=byId.get(n.id),name=(s==='locked'||s==='hidden')?'#'+n.id:(item?parts(item).ko:n.name),enter=hasDrawnMap&&!renderedNodeIds.has(n.id)?' reveal-in':'',changed=hasDrawnMap&&previousNodeStatuses.has(n.id)&&previousNodeStatuses.get(n.id)!==visual?' status-change':'',selectedClass=selected===n.id?' selected':'';nextNodeIds.add(n.id);nextNodeStatuses.set(n.id,visual);shapes.push('<g class="map-node'+enter+changed+selectedClass+'" data-id="'+n.id+'" data-status="'+visual+'" data-selected="'+(selected===n.id)+'" tabindex="0" role="button"><title>'+esc(labelOf(n.id))+'</title><circle class="node-hitarea" cx="'+p.x+'" cy="'+p.y+'" r="15"/><text x="'+p.x+'" y="'+(p.y-14)+'">'+esc(name.startsWith('#')?name:'#'+n.id+' '+name)+'</text><circle class="node-dot" cx="'+p.x+'" cy="'+p.y+'" r="7"/></g>');});
+    shapes.push('<defs><marker id="arrow-unlocks" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0 L 8 4 L 0 8 z"/></marker><marker id="arrow-blocked" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0 L 8 4 L 0 8 z"/></marker><marker id="arrow-required" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0 L 8 4 L 0 8 z"/></marker></defs>');
+    graphEdges.forEach((e,index)=>{if(!point.has(e.source)||!point.has(e.target))return;const a=point.get(e.source),b=point.get(e.target),s=getStatus(e.source),t=getStatus(e.target);if(s!=='complete'||t==='hidden')return;const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);if(!length)return;const key=e.source+':'+e.target+':'+e.type+':'+index;nextEdgeKeys.add(key);const cls=e.type==='blocks'?'blocked-edge':e.type==='requiredby'?'required-edge':e.type==='linksto'?'link-edge':'';const marker=e.type==='blocks'?'arrow-blocked':e.type==='requiredby'?'arrow-required':'arrow-unlocks';const endX=b.x-dx/length*9,endY=b.y-dy/length*9;const enter=hasDrawnMap&&!renderedEdgeKeys.has(key)?' reveal-in':'';shapes.push('<path class="map-edge '+cls+enter+'" marker-end="url(#'+marker+')" d="M '+a.x+' '+a.y+' L '+endX+' '+endY+'"/>');});
+    shown.forEach(n=>{const p=point.get(n.id),s=getStatus(n.id),visual=blockedByComplete(n.id,getStatus)?'blocked':s,item=byId.get(n.id),name='#'+n.id+' '+n.name.split(' (')[0],enter=hasDrawnMap&&!renderedNodeIds.has(n.id)?' reveal-in':'',changed=hasDrawnMap&&previousNodeStatuses.has(n.id)&&previousNodeStatuses.get(n.id)!==visual?' status-change':'',selectedClass=selected===n.id?' selected':'';nextNodeIds.add(n.id);nextNodeStatuses.set(n.id,visual);shapes.push('<g class="map-node'+enter+changed+selectedClass+'" data-id="'+n.id+'" data-status="'+visual+'" data-selected="'+(selected===n.id)+'" tabindex="0" role="button"><title>'+esc(labelOf(n.id))+'</title><circle class="node-hitarea" cx="'+p.x+'" cy="'+p.y+'" r="15"/><text x="'+p.x+'" y="'+(p.y-14)+'">'+esc(name)+'</text><circle class="node-dot" cx="'+p.x+'" cy="'+p.y+'" r="7"/></g>');});
     svg.innerHTML=shapes.join('');svg.setAttribute('viewBox','0 0 4000 3000');svg.style.width='4000px';svg.style.height='3000px';applyTransform();
     renderedNodeIds=nextNodeIds;renderedEdgeKeys=nextEdgeKeys;previousNodeStatuses=nextNodeStatuses;hasDrawnMap=true;
   }
@@ -147,12 +152,65 @@ function labelOf(id){const status=statusOf(id),item=byId.get(id);if(status==='hi
     picker.value='';options.classList.remove('open');setTab('info');renderInfo();drawMap();centerMap();
   }
   function clearSelection(){selected=null;picker.value='';options.classList.remove('open');setTab('key');renderInfo();drawMap();}
+  function splitScenarioSections(source) {
+    const sections=[];let current=null;
+    String(source||'').replace(/\r/g,'').split('\n').forEach(line=>{
+      const heading=line.match(/^##\s+(.+?)\s*$/);
+      if(heading){current={title:heading[1].replace(/^\d+[.)]\s*/, '').trim(),content:''};sections.push(current);}
+      else if(current)current.content+=line+'\n';
+    });
+    sections.forEach(section=>section.content=section.content.trim());
+    return sections;
+  }
+  function stripEditorialNotes(source) {
+    const note=/OCR|번역 메모|주석|원문에 명시되지|자료에 명시되지|PDF 실제|인쇄 쪽수|확인할 수 없|확인되지 않|확인 필요|확인해야 한다|검증이 필요|검증 필요|추정하지|임의로 복원|불명확|판독되지 않|텍스트에서 확인|지도 이미지에서 확인|대응은 확인/i;
+    return String(source||'').split('\n').map(line=>{
+      if(!line.trim()||/^\s*#{1,6}\s/.test(line))return line;
+      const prefix=(line.match(/^(\s*(?:(?:[-*+]\s+)|(?:\d+[.)]\s+))?)/)||['',''])[1],body=line.slice(prefix.length);
+      const kept=body.split(/(?<=[.!?])\s+/).filter(sentence=>!note.test(sentence));
+      return kept.length?prefix+kept.join(' '):'';
+    }).join('\n');
+  }
+  function renderScenarioPage(item) {
+    const sections=splitScenarioSections(item.content),is=(section,pattern)=>pattern.test(section.title),
+      info=sections.find(section=>is(section,/^(시나리오 )?정보$/)),
+      intro=sections.find(section=>is(section,/^(시나리오 )?도입/)),
+      objective=sections.find(section=>/목표/.test(section.title)),
+      rewards=sections.filter(section=>/보물과 보상|보상/.test(section.title)),
+      endings=sections.filter(section=>/결말|추가 정보/.test(section.title)),
+      notes=sections.filter(section=>/주석|번역 메모|OCR 확인 메모/.test(section.title)),
+      setup=sections.filter(section=>/시나리오 설정|지도 및 배치/.test(section.title)),
+      excluded=new Set([info,intro,objective,...rewards,...endings,...notes,...setup].filter(Boolean)),
+      other=sections.filter(section=>!excluded.has(section));
+    const title=parts(item),requirementValues=(item.requirements||[]).map(value=>{
+      const match=String(value).match(/^([^:：]+)[:：]\s*(.*)$/);
+      return {label:match?match[1]:'필요 조건',value:match?match[2]:String(value)};
+    });
+    const condition=requirementValues.find(fact=>/필요 조건|요구 조건|요구 업적/.test(fact.label));
+    const place=requirementValues.find(fact=>/연결된 장소|요구 위치|필요 위치/.test(fact.label));
+    const facts='<div class="scenario-fact"><span>필요 조건</span><strong>'+mdInline(condition?condition.value:'없음')+'</strong></div>';
+    const goalContent=objective?renderMarkdown(stripEditorialNotes(objective.content)):(item.goal?'<strong>'+mdInline(item.goal)+'</strong>':'<strong>정보 없음</strong>');
+    const goal='<div class="scenario-fact scenario-goal"><span>목표</span><div>'+goalContent+'</div></div>';
+    const connectedPlace='<div class="scenario-fact"><span>연결된 장소</span><strong>'+mdInline(place?place.value:'없음')+'</strong></div>';
+    const fold=(section,kind='')=>'<details class="sealed-section '+kind+'"><summary><span class="sealed-action"><span class="sealed-open">펼치기</span><span class="sealed-close">접기</span></span><strong>'+esc(section.title)+'</strong><span class="sealed-spoiler">스포일러</span></summary><div class="sealed-content">'+renderMarkdown(stripEditorialNotes(section.content))+'</div></details>';
+    const introduction=intro?'<section class="scenario-introduction"><h2>시나리오 도입</h2>'+renderMarkdown(stripEditorialNotes(intro.content))+'</section>':'';
+    const otherHtml=other.map(section=>fold(section,/특수 규칙|보스/.test(section.title)?'sealed-rules':'')).join('');
+    const endingHtml=endings.map(section=>fold(section,'sealed-ending')).join('');
+    const sealedHtml=otherHtml+endingHtml;
+    const rewardBody=rewards.map(section=>stripEditorialNotes(section.content).replace(/^([*-]\s*)([^:：\n]+[:：])/gm,'$1**$2**')).join('\n\n');
+    const rewardsHtml=rewards.length?'<details class="sealed-section scenario-rewards"><summary><span class="sealed-action"><span class="sealed-open">펼치기</span><span class="sealed-close">접기</span></span><strong>보물과 보상</strong></summary><div class="sealed-content">'+renderMarkdown(rewardBody)+'</div></details>':'';
+    return '<header class="scenario-page-title"><span>시나리오 '+esc(item.id)+'</span><h1>'+esc(title.ko)+(title.en?'<small>('+esc(title.en)+')</small>':'')+'</h1></header>'+ 
+      '<section class="scenario-facts" aria-label="필요 조건, 목표, 연결된 장소">'+facts+goal+connectedPlace+'</section>'+introduction+
+      (sealedHtml?'<section class="scenario-sealed-group" aria-label="사건문, 특수 규칙 및 결말">'+sealedHtml+'</section>':'')+rewardsHtml;
+  }
   function openPages(docIndex) {
     const heading=$('pages-heading'),body=$('pages-body');
     if(docIndex!=null){const doc=data.documents[docIndex];if(!doc)return;heading.textContent=doc.title;body.innerHTML=renderMarkdown(doc.content);}
-    else{const item=byId.get(selected);if(!item)return;heading.textContent=completeLabel(item);body.innerHTML=renderMarkdown(item.content);}
-    $('scenario-pages').showModal();
+    else{const item=byId.get(selected);if(!item)return;heading.textContent=completeLabel(item);body.innerHTML=renderScenarioPage(item);}
+    body.scrollTop=0;
+    $('scenario-pages').showModal();requestAnimationFrame(updatePagesProgress);
   }
+  function updatePagesProgress(){const body=$('pages-body'),fill=$('pages-progress-fill');if(!body||!fill)return;const max=body.scrollHeight-body.clientHeight;fill.style.width=(max>0?Math.min(100,body.scrollTop/max*100):100)+'%';}
   function refresh(){saveState();renderInfo();drawOptions(picker.value);options.classList.remove('open');drawMap();}
   function toast(text){$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),1600);}
   function exportProgress(){
@@ -240,6 +298,7 @@ function labelOf(id){const status=statusOf(id),item=byId.get(id);if(status==='hi
   $('zoom-reset').addEventListener('pointerenter',()=>clearTimeout(zoomHideTimer));
   $('zoom-reset').addEventListener('pointerleave',()=>{zoomHideTimer=setTimeout(()=>$('map-tools').classList.remove('zooming'),1000);});
   $('close-pages').addEventListener('click',()=>$('scenario-pages').close());
+  $('pages-body').addEventListener('scroll',updatePagesProgress,{passive:true});
   $('scenario-pages').addEventListener('click',event=>{if(event.target===$('scenario-pages'))$('scenario-pages').close();});
   options.addEventListener('click',event=>{const row=event.target.closest('[data-pick]');if(row)selectScenario(row.dataset.pick);});
   info.addEventListener('click',event=>{
@@ -287,6 +346,5 @@ function labelOf(id){const status=statusOf(id),item=byId.get(id);if(status==='hi
   document.body.classList.toggle('dark',state.theme==='dark');$('theme-toggle').textContent=state.theme==='dark'?'라이트 모드':'다크 모드';
   setTab('info');renderInfo();drawOptions('');options.classList.remove('open');drawMap();requestAnimationFrame(centerMap);
 })();
-
 
 
