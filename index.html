@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
   <title>글룸헤이븐 시나리오 트리</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="scenario-data.js" defer></script>
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=b595b556">
+  <script src="scenario-data.js?v=b595b556" defer></script>
+  <script src="app.js?v=b595b556" defer></script>
 </head>
 <body>
   <aside class="scenario-drawer" id="scenario-drawer">
@@ -53,8 +53,12 @@
     </div>
   </dialog>
   <dialog id="scenario-pages" class="pages-dialog">
-    <div class="pages-toolbar"><span id="pages-heading">시나리오 페이지</span><button id="close-pages" aria-label="닫기">×</button></div>
-    <article id="pages-body" class="pages-body"></article>
+    <header class="pages-toolbar">
+      <div class="pages-heading-group"><span class="pages-kicker">글룸헤이븐 · 모험 기록</span><span id="pages-heading">시나리오 페이지</span></div>
+      <button id="close-pages" type="button" aria-label="시나리오 닫기"><span>닫기</span><b aria-hidden="true">×</b></button>
+      <div class="pages-progress" aria-hidden="true"><span id="pages-progress-fill"></span></div>
+    </header>
+    <article id="pages-body" class="pages-body" aria-label="시나리오 본문"></article>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
